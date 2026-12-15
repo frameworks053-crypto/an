@@ -16,7 +16,9 @@ import bmesh
 from mathutils import Vector, Euler
 
 FPS = 24
-FRAMES = 120
+FRAMES = 120  # 현재 컷 길이 (reset_scene에서 CUT_FRAMES로 설정)
+CUT_FRAMES = {1: 72, 2: 84, 3: 108, 4: 96}  # 총 360f = 15초
+RING_SPEED = math.radians(60) / 120  # 종이 원 회전 속도 (rad/frame), 컷 길이와 무관하게 유지
 RES = (1080, 1920)
 
 # 공용 배치 상수 (m). 캐릭터는 +Y(책상 쪽)를 바라보고 앉아 있음.
@@ -27,6 +29,8 @@ HEAD = Vector((0.0, -0.48, 1.17))   # 머리 중심
 
 # ---------------------------------------------------------------- helpers
 def reset_scene(cut):
+    global FRAMES
+    FRAMES = CUT_FRAMES[cut]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     sc.name = f"Cut{cut}"
@@ -299,14 +303,14 @@ def cut1():
         p.location = dirv * 0.8 + Vector((0, 0, rnd.uniform(0.08, 0.3)))
         p.rotation_euler = radial_rot(dirv, (rnd.uniform(-.25, .25), rnd.uniform(-.25, .25), rnd.uniform(-.6, .6)))
     key(rig, "rotation_euler", 1, (0, 0, 0))
-    key(rig, "rotation_euler", FRAMES, (0, 0, math.radians(60)))
+    key(rig, "rotation_euler", FRAMES, (0, 0, RING_SPEED * (FRAMES - 1)))
     set_linear(rig)
 
     # 카메라: 캐릭터에서 1.2m, 책상(0.75)보다 살짝 높은 1.0m, 3초(72f) 동안 0.4m 달리 인
     aim = Vector((0, CHAR_Y, 1.08))
     cam = camera("Cam_Cut1", 35, (0, CHAR_Y + 1.2, 0.95), aim)
     key(cam, "location", 1)
-    key(cam, "location", 1 + 3 * FPS, (0, CHAR_Y + 0.8, 0.95))
+    key(cam, "location", FRAMES, (0, CHAR_Y + 0.8, 0.95))  # 3초(72f) 전체
 
 
 def cut2():
@@ -329,7 +333,7 @@ def cut2():
     con.target = target
     con.track_axis, con.up_axis = "TRACK_NEGATIVE_Z", "UP_Y"
     key(pivot, "rotation_euler", 1, (0, 0, 0))
-    key(pivot, "rotation_euler", 1 + int(3.5 * FPS), (0, 0, -math.radians(15)))  # 음수 = +X 쪽으로 더 돎
+    key(pivot, "rotation_euler", FRAMES, (0, 0, -math.radians(15)))  # 3.5초(84f) 전체  # 음수 = +X 쪽으로 더 돎
 
     # 펼친 책: 페이지가 카메라 쪽(오빗 중간 방위)으로 기울어짐, 표지는 바닥에 깔려 안 보임
     mid_az = start_az + math.radians(7.5)
@@ -339,36 +343,36 @@ def cut2():
     book = build_open_book("Book", book_loc, normal)
     box("Book_Stand", (0.3, 0.2, 0.03), (0.05, -0.12, DESK_TOP_Z + 0.01), gray=0.35)
 
-    # 종이 애니메이션: f1-30 원 회전 → f30-58 일렬 정렬 → 순차적으로 책 안으로 (f60~120)
+    # 종이 애니메이션: f1-20 원 회전 → f20-38 일렬 정렬 → 순차적으로 책 안으로 (f40~84)
     rnd = random.Random(2)
     papers = make_papers(20)
     line_y, line_z = -0.1, 1.33
     line_rot = (cam_mid - Vector((0, line_y, line_z))).to_track_quat("Z", "Y").to_euler()
     book_rot = book.rotation_euler.copy()
-    omega = math.radians(60) / FRAMES
+    omega = RING_SPEED
     phases = [2 * math.pi * i / 20 for i in range(20)]
     # 원에서의 x 좌표 순서대로 일렬 슬롯 배정 (교차 최소화)
-    order = sorted(range(20), key=lambda i: math.cos(phases[i] + omega * 30))
+    order = sorted(range(20), key=lambda i: math.cos(phases[i] + omega * 20))
     slot = {idx: k for k, idx in enumerate(order)}
     for i, p in enumerate(papers):
         h = rnd.uniform(-0.15, 0.15)
         tilt = (rnd.uniform(-.4, .4), rnd.uniform(-.4, .4), rnd.uniform(-.6, .6))
-        for f in range(1, 31, 3):
+        for f in list(range(1, 21, 3)) + [20]:   # f1-20 원 회전
             a = phases[i] + omega * f
             dirv = Vector((math.cos(a), math.sin(a), 0))
             key(p, "location", f, HEAD + dirv * 0.8 + Vector((0, 0, h)))
             key(p, "rotation_euler", f, radial_rot(dirv, tilt))
         k = slot[i]
         x = -0.6 + 1.2 * k / 19
-        key(p, "location", 58, (x, line_y, line_z))
-        key(p, "rotation_euler", 58, line_rot)
-        start = 60 + 2 * k
+        key(p, "location", 38, (x, line_y, line_z))   # f20-38 일렬 정렬
+        key(p, "rotation_euler", 38, line_rot)
+        start = 40 + round(1.5 * k)   # f40~84 순차적으로 책 안으로
         key(p, "location", start)
         key(p, "scale", start, (1, 1, 1))
-        key(p, "location", start + 11, book_loc + Vector((x * 0.3, 0.05, 0.25)))
-        key(p, "rotation_euler", start + 11, book_rot)
-        key(p, "location", min(start + 20, FRAMES), book_loc + Vector((0, 0, 0.03)))
-        key(p, "scale", min(start + 20, FRAMES), (0.05, 0.05, 0.05))
+        key(p, "location", start + 9, book_loc + Vector((x * 0.3, 0.05, 0.25)))
+        key(p, "rotation_euler", start + 9, book_rot)
+        key(p, "location", min(start + 16, FRAMES), book_loc + Vector((0, 0, 0.03)))
+        key(p, "scale", min(start + 16, FRAMES), (0.05, 0.05, 0.05))
 
 
 def cut3():
@@ -386,7 +390,7 @@ def cut3():
     for i, x in enumerate((-0.35, 0.0, 0.35)):
         cylinder(f"Flame_{i}", 0.09, 0.4, (x, 0.0, 0.42), rot=(math.pi, 0, 0),
                  parent=grp, gray=0.98, r2=0.0)   # 꼭짓점이 아래로
-    rise_end = 1 + int(4.5 * FPS)
+    rise_end = FRAMES   # 4.5초(108f) 전체
     key(grp, "location", 1, (0, 0, 0), interp="QUAD", easing="EASE_IN")
     key(grp, "location", rise_end, (0, 0, 6.0))
 
